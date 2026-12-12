@@ -2,6 +2,9 @@ const assert = require('assert');
 const {
   filterDateRange,
   normalizeDateValue,
+  calculateAvailabilityPercentage,
+  getAvailabilityDateRange,
+  findExactDateIndex,
   resolveBlockSeries,
   parseCsvText,
   extractChlorineSeries,
@@ -21,6 +24,21 @@ const {
 } = require('./script.js');
 
 assert.strictEqual(normalizeDateValue('2026-08-01'), '2026-08-01');
+assert.strictEqual(calculateAvailabilityPercentage(12, 0, '2026-08-01', '2026-08-01'), 100);
+assert.strictEqual(calculateAvailabilityPercentage(12, 24, '2026-08-01', '2026-08-01').toFixed(2), '91.67');
+assert.strictEqual(calculateAvailabilityPercentage(12, 0, '', ''), null);
+assert.strictEqual(calculateAvailabilityPercentage(12, 300, '2026-08-01', '2026-08-01'), 0);
+assert.deepStrictEqual(getAvailabilityDateRange('', '', '2026-12-12'), {
+  start: '2026-12-12',
+  end: '2026-12-12'
+});
+assert.deepStrictEqual(getAvailabilityDateRange('01/08/2026', '03/08/2026', '2026-12-12'), {
+  start: '2026-08-01',
+  end: '2026-08-03'
+});
+assert.strictEqual(findExactDateIndex(['01/08/2026', '02/08/2026'], '02/08/2026'), 1);
+assert.strictEqual(findExactDateIndex(['01/08/2026', '02/08/2026'], '03/08/2026'), -1);
+assert.strictEqual(findExactDateIndex(['01/08/2026', '02/08/2026'], '01/08/2026', [1]), -1);
 assert.deepStrictEqual(
   filterDateRange(['01/08', '02/08', '03/08', '04/08'], '2026-08-02', '2026-08-03'),
   { labels: ['02/08', '03/08'], indexes: [1, 2] }

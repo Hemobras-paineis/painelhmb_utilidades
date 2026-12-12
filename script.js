@@ -24,6 +24,44 @@ function normalizeDateValue(dateValue) {
     return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
+function calculateAvailabilityPercentage(utilityCount, downtimeHours, startDate, endDate) {
+    const start = normalizeDateValue(startDate);
+    const end = normalizeDateValue(endDate);
+    const startTime = Date.parse(`${start}T00:00:00Z`);
+    const endTime = Date.parse(`${end}T00:00:00Z`);
+
+    if (
+        !Number.isInteger(utilityCount) ||
+        utilityCount <= 0 ||
+        !Number.isFinite(downtimeHours) ||
+        !Number.isFinite(startTime) ||
+        !Number.isFinite(endTime) ||
+        endTime < startTime ||
+        new Date(startTime).toISOString().slice(0, 10) !== start ||
+        new Date(endTime).toISOString().slice(0, 10) !== end
+    ) {
+        return null;
+    }
+
+    const periodDays = (endTime - startTime) / 86400000 + 1;
+    const totalAvailableHours = utilityCount * periodDays * 24;
+    return Math.max(0, Math.min(100, ((totalAvailableHours - Math.max(0, downtimeHours)) / totalAvailableHours) * 100));
+}
+
+function getAvailabilityDateRange(startDate, endDate, todayDate) {
+    if (startDate && endDate) {
+        return { start: normalizeDateValue(startDate), end: normalizeDateValue(endDate) };
+    }
+
+    const today = normalizeDateValue(todayDate);
+    return { start: today, end: today };
+}
+
+function findExactDateIndex(labels, date, indexes = labels.map((_, index) => index)) {
+    const targetDate = normalizeDateValue(date);
+    return [...indexes].reverse().find((index) => normalizeDateValue(labels[index]) === targetDate) ?? -1;
+}
+
 function filterDateRange(labels, startDate, endDate, fallbackYear = DEFAULT_YEAR) {
     const start = normalizeDateValue(startDate);
     const end = normalizeDateValue(endDate);
@@ -630,9 +668,6 @@ if (typeof document !== 'undefined') {
         
         document.getElementById('liveClock').innerHTML = `<i class="far fa-clock"></i> ${dias[now.getDay()]}, ${dia} de ${meses[now.getMonth()]} - ${hora}:${min}:${seg}`;
         
-        // Atualiza o Badge do Dia Atual no Dashboard
-        const badge = document.getElementById('dailyDateBadge');
-        if(badge) badge.innerText = `${dia}/${String(now.getMonth()+1).padStart(2,'0')}/${now.getFullYear()}`;
     }
     setInterval(updateLiveClock, 1000);
     updateLiveClock();
@@ -1688,45 +1723,61 @@ const latestConsumptionDates = {
     b10Caldeira02: document.getElementById('latestGasB10Boiler02Date')
 };
 
+        const avgAvailability = document.getElementById('avgAvailability');
+        if (avgAvailability) {
+            const today = new Date();
+            const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+            const { start: selectedStart, end: selectedEnd } = getAvailabilityDateRange(
+                document.getElementById('dateStart')?.value,
+                document.getElementById('dateEnd')?.value,
+                todayDate
+            );
+            const utilitiesInBlock = availabilityData.filter((item) => selectedBlock === 'all' || item.name.endsWith(selectedBlock));
+            const downtimeHours = downtimeData
+                .filter((item) => {
+                    const date = normalizeDateValue(item.d);
+                    const matchesBlock = selectedBlock === 'all' || item.u.endsWith(selectedBlock);
+                    return matchesBlock && date >= selectedStart && date <= selectedEnd;
+                })
+                .reduce((total, item) => total + parseNumberValue(item.h), 0);
+            const percentage = calculateAvailabilityPercentage(
+                utilitiesInBlock.length,
+                downtimeHours,
+                selectedStart,
+                selectedEnd
+            );
+            if (percentage === null) {
+                avgAvailability.textContent = '--';
+                avgAvailability.style.color = '';
+            } else {
+                const color = percentage >= 80 ? '#2ecc71' : percentage >= 50 ? '#f39c12' : '#e74c3c';
+                avgAvailability.textContent = `${percentage.toFixed(1)}%`;
+                avgAvailability.style.color = color;
+            }
+        }
+
         if (!summaryTarget || !summaryDw7A || !summaryDw7B) {
             return;
         }
 
         const today = new Date();
-        const todayLabel = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
-        const todayIndex = diasAgosto.findIndex((valor) => normalizeDateValue(valor) === normalizeDateValue(todayLabel));
+        const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const hasDateFilter = Boolean(document.getElementById('dateStart')?.value && document.getElementById('dateEnd')?.value);
+        const referenceDate = hasDateFilter
+            ? normalizeDateValue(document.getElementById('dateEnd').value)
+            : todayDate;
+        const referenceIndex = findExactDateIndex(diasAgosto, referenceDate, indexes);
+        const displayDate = formatDisplayDate(referenceDate);
 
-        if (!indexes.length) {
-            summaryTarget.innerText = '--';
-            summaryDw7A.innerText = '--';
-            summaryDw7B.innerText = '--';
-Object.values(boilerConsumption).forEach(element => {
-    if (element) element.innerText = '--';
-});
-Object.values(chlorineByBlock).forEach(element => {
-    if (element) element.innerText = '--';
-});
-Object.values(wellConsumption).forEach(element => {
-    if (element) element.innerText = '--';
-});
-if (dateBadge) dateBadge.innerText = todayLabel;
-return;
-}
-
-        const referenceIndex = todayIndex >= 0 ? todayIndex : indexes[indexes.length - 1];
-        const displayDate = diasAgosto[referenceIndex] || todayLabel;
-
-        const pickReference = (has) => {
-            if (todayIndex >= 0 && has(todayIndex)) return todayIndex;
-            const own = indexes.filter(has);
-            return own.length ? own[own.length - 1] : -1;
-        };
-        const nitroRef = pickReference((i) => nitrogenNivel[i] > 0);
-        const dwRef = pickReference((i) => dw7A[i] > 0 || dw7B[i] > 0);
-
-        summaryTarget.innerText = nitroRef >= 0 ? nitrogenNivel[nitroRef].toFixed(1) + ' pol' : '--';
-        summaryDw7A.innerText = dwRef >= 0 ? dw7A[dwRef].toFixed(1) + ' m³' : '--';
-        summaryDw7B.innerText = dwRef >= 0 ? dw7B[dwRef].toFixed(1) + ' m³' : '--';
+        summaryTarget.innerText = referenceIndex >= 0 && nitrogenNivel[referenceIndex] > 0
+            ? nitrogenNivel[referenceIndex].toFixed(1) + ' pol'
+            : '--';
+        summaryDw7A.innerText = referenceIndex >= 0 && dw7A[referenceIndex] > 0
+            ? dw7A[referenceIndex].toFixed(1) + ' m³'
+            : '--';
+        summaryDw7B.innerText = referenceIndex >= 0 && dw7B[referenceIndex] > 0
+            ? dw7B[referenceIndex].toFixed(1) + ' m³'
+            : '--';
 
         if (dateBadge) dateBadge.innerText = displayDate;
 const latestGasValues = getLatestBoilerConsumption(extraData.columns, extraData.rows);
@@ -1813,28 +1864,6 @@ Object.entries(wellConsumption).forEach(([key, element]) => {
             }
         }
 
-        const avgAvailability = document.getElementById('avgAvailability');
-        if (avgAvailability) {
-    const { start: startDate, end: endDate } = getEffectiveDateRange();
-    const periodStart = new Date(`${startDate}T00:00:00`);
-    const periodEnd = new Date(`${endDate}T23:59:59`);
-    const utilitiesInBlock = availabilityData.filter((item) => selectedBlock === 'all' || item.name.endsWith(selectedBlock));
-    const downtimeHours = downtimeData
-        .filter((item) => {
-            const date = new Date(`${normalizeDateValue(item.d)}T00:00:00`);
-            const matchesBlock = selectedBlock === 'all' || item.u.endsWith(selectedBlock);
-            return matchesBlock && date >= periodStart && date <= periodEnd;
-        })
-        .reduce((total, item) => total + parseNumberValue(item.h), 0);
-    const periodDays = Math.max(1, Math.ceil((periodEnd - periodStart) / (24 * 60 * 60 * 1000)));
-    const totalPeriodHours = utilitiesInBlock.length * periodDays * 24;
-    const percentage = totalPeriodHours
-        ? Math.max(0, ((totalPeriodHours - downtimeHours) / totalPeriodHours) * 100)
-        : 0;
-            const color = percentage >= 80 ? '#2ecc71' : percentage >= 50 ? '#f39c12' : '#e74c3c';
-            avgAvailability.textContent = `${percentage.toFixed(1)}%`;
-            avgAvailability.style.color = color;
-        }
     }
 
     function renderFilteredTables(labels, indexes) {
@@ -2073,15 +2102,9 @@ renderFilteredTables(labels, indexes);
         return filtered;
     }
 
-    const today = new Date();
-    const todayLabel = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
-    const todayIndex = diasAgosto.findIndex((valor) => normalizeDateValue(valor) === normalizeDateValue(todayLabel));
-    const initialIndex = todayIndex >= 0 ? todayIndex : diasAgosto.length - 1;
-    document.getElementById('dailyNitro').innerText = nitrogenNivel[initialIndex].toFixed(1) + ' pol';
-    document.getElementById('dailyDw7a').innerText = dw7A[initialIndex].toFixed(1) + ' m³';
-    document.getElementById('dailyDw7b').innerText = dw7B[initialIndex].toFixed(1) + ' m³';
-    const dailyDateBadge = document.getElementById('dailyDateBadge');
-    if (dailyDateBadge) dailyDateBadge.innerText = diasAgosto[initialIndex] || todayLabel;
+    document.getElementById('dailyNitro').innerText = '--';
+    document.getElementById('dailyDw7a').innerText = '--';
+    document.getElementById('dailyDw7b').innerText = '--';
 
     const dwChart = new Chart(document.getElementById('dwChart').getContext('2d'), { type: 'bar', data: { labels: diasAgosto, datasets: [ { label: 'DW 7A (m³)', data: dw7A, backgroundColor: '#3498db' }, { label: 'DW 7B (m³)', data: dw7B, backgroundColor: '#27ae60' } ] },     options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24, right: 16 } }, scales: { y: { grace: '12%' } }, plugins: { legend: { display: false }, datalabels: { color: '#000', font: { weight: 'bold', size: 10 }, formatter: (value) => value.toFixed(1) } } } });
     window.dwChart = dwChart;
@@ -2580,6 +2603,9 @@ if (typeof module !== 'undefined') {
         filterDateRange,
 buildDowntimeStateFromCsv,
 normalizeDateValue,
+        calculateAvailabilityPercentage,
+        getAvailabilityDateRange,
+        findExactDateIndex,
         resolveBlockSeries,
         parseCsvText,
         parseNumberValue,
