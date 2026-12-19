@@ -198,6 +198,10 @@ th, td { padding: 12px 20px; text-align: left; border-bottom: 1px solid #ecf0f1;
 .wells-total-chart .chart-wrapper { height: 560px; min-height: 560px; }
 .monthly-dashboard-chart { grid-column: 1 / -1; min-height: 420px; }
 .monthly-dashboard-chart .chart-wrapper { height: 360px; min-height: 360px; }
+.monthly-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+.monthly-filters > label, .monthly-filters > div { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: #7f8c8d; }
+.monthly-filters select { padding: 9px 12px; border: 1px solid #dfe7ee; border-radius: 8px; background: #fff; color: #2f3640; }
+.monthly-chart-description { margin-bottom: 8px; color: #64748b; font-size: 13px; }
 
 .availability-panel { display: flex; flex-direction: column; gap: 18px; }
 .availability-summary { display: flex; justify-content: flex-end; }

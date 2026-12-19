@@ -10,8 +10,11 @@ const {
   extractChlorineSeries,
   buildDataStateFromCsv,
   parseNumberValue,
+  formatModuleLabel,
   parseMonthlyConsumption,
   filterMonthlyConsumption,
+  selectMonthlyConsumption,
+  aggregateMonthlyConsumption,
   monthlyConsumptionTableRows,
   extractExtraColumns,
   extractObservations,
@@ -107,6 +110,9 @@ assert.strictEqual(extractColumnUnit('Temperatura [°C]'), '°C');
 assert.strictEqual(formatChartValueWithUnit('12,5', 'Nm³/h'), '12,5 Nm³/h');
 assert.strictEqual(formatChartValueWithUnit('12,5 Nm³/h', 'Nm³/h'), '12,5 Nm³/h');
 assert.strictEqual(formatChartValueWithUnit('-', 'Nm³/h'), '-');
+assert.strictEqual(formatModuleLabel('CONSUMO GÁS NATURAL - B07 CALDEIRA 02 (Nm³)'), 'Consumo gás natural - B07 caldeira 02 (Nm³)');
+assert.strictEqual(formatModuleLabel('CONSUMO DW 7A E WFI (m³)'), 'Consumo DW 7A e WFI (m³)');
+assert.strictEqual(formatModuleLabel('Temperatura HVAC'), 'Temperatura HVAC');
 
 const monthlyCsv = [
   'CONSUMO MENSAL,,',
@@ -129,6 +135,33 @@ assert.ok(monthlyConsumptionTableRows([{ month: '03/2025', point: '<script>', co
 assert.throws(() => parseMonthlyConsumption('Mês/Ano,PONTO,CONSUMO m³\n13/2025,B01,100'), /Registro inválido/);
 assert.throws(() => parseMonthlyConsumption('Mês/Ano,PONTO,CONSUMO m³\n03/2025,B01,-'), /Registro inválido/);
 assert.throws(() => parseMonthlyConsumption('outro,cabeçalho\n1,2'), /Cabeçalho/);
+
+const annualRows = parseMonthlyConsumption([
+  'data,competencia,ponto,consumo_m3',
+  '01/03/2025,03/2025,Poço 01,"1.530,000"',
+  '01/04/2025,04/2025,Poço 01,"2.000,000"',
+  '01/04/2025,04/2025,B01,"100,000"',
+  '01/03/2026,03/2026,Poço 01,"500,000"'
+].join('\n'));
+assert.deepStrictEqual(aggregateMonthlyConsumption(annualRows, false), [
+  { period: '2025', point: 'Poço 01', consumption: 3530 },
+  { period: '2025', point: 'B01', consumption: 100 },
+  { period: '2026', point: 'Poço 01', consumption: 500 }
+]);
+assert.deepStrictEqual(aggregateMonthlyConsumption(
+  selectMonthlyConsumption(annualRows, '', '', '2025', '2025-04', ['Poço 01', 'B01']), true
+), [
+  { period: '04/2025', point: 'B01', consumption: 100 },
+  { period: '04/2025', point: 'Poço 01', consumption: 2000 }
+]);
+assert.deepStrictEqual(aggregateMonthlyConsumption(
+  selectMonthlyConsumption(annualRows, '2025-04-15', '2026-03-01', '', '', ['Poço 01']), false
+), [
+  { period: '2025', point: 'Poço 01', consumption: 2000 },
+  { period: '2026', point: 'Poço 01', consumption: 500 }
+]);
+assert.deepStrictEqual(selectMonthlyConsumption(annualRows, '', '', '2024', '', []), []);
+assert.deepStrictEqual(extractExtraColumns('DATA,CONSUMO MENSAL,OUTRO\n01/03/2025,Valor,5').columns.map(col => col.label), ['OUTRO']);
 
 const boilerCsv = [
   'DATA,"CONSUMO GÁS NATURAL - B07 CALDEIRA 02 (Nm³/h)","CONSUMO GÁS NATURAL - B07 CALDEIRA 03 (Nm³/h)","CONSUMO GÁS NATURAL - B10 CALDEIRA 01 (Nm³/h)","CONSUMO GÁS NATURAL - B10 CALDEIRA 02 (Nm³/h)"',

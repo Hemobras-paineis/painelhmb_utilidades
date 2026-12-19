@@ -106,6 +106,15 @@ function normalizeCsvHeader(value) {
         .toLowerCase();
 }
 
+function formatModuleLabel(label) {
+    const acronyms = new Set(['DW', 'GN', 'CW', 'HVAC', 'WFI', 'SFI', 'WWT', 'CO2', 'N2', 'PH', 'TOC', 'KWH', 'HV', 'BT', 'UPS']);
+    return String(label || '').replace(/[\p{L}\d]+/gu, (word, offset) => {
+        if (acronyms.has(word) || /\d/.test(word) || word !== word.toLocaleUpperCase('pt-BR')) return word;
+        const lower = word.toLocaleLowerCase('pt-BR');
+        return offset === 0 ? lower.charAt(0).toLocaleUpperCase('pt-BR') + lower.slice(1) : lower;
+    });
+}
+
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const isObservationHeader = (header) => /^(obs\w*|ob[a-z]*(cao|coes))\d*$/.test(header);
 
@@ -269,12 +278,12 @@ function parseMonthlyConsumption(csvText) {
     const normalizeMonthlyHeader = value => normalizeCsvHeader(value.replace(/³/g, '3'));
     const headerIndex = records.findIndex((record) => {
         const headers = splitCsvLine(record).map(normalizeMonthlyHeader);
-        return headers.includes('mesano') && headers.includes('ponto') && headers.some(header => /^consumo(?:m3)?$/.test(header));
+        return headers.some(header => header === 'mesano' || header === 'competencia') && headers.includes('ponto') && headers.some(header => /^consumo(?:m3)?$/.test(header));
     });
     if (headerIndex < 0) throw new Error('Cabeçalho de consumo mensal não encontrado.');
 
     const headers = splitCsvLine(records[headerIndex]).map(normalizeMonthlyHeader);
-    const monthIndex = headers.indexOf('mesano');
+    const monthIndex = headers.findIndex(header => header === 'mesano' || header === 'competencia');
     const pointIndex = headers.indexOf('ponto');
     const consumptionIndex = headers.findIndex(header => /^consumo(?:m3)?$/.test(header));
     return records.slice(headerIndex + 1).flatMap((record, index) => {
@@ -304,6 +313,27 @@ function parseMonthlyConsumption(csvText) {
 function filterMonthlyConsumption(rows, startDate, endDate) {
     if (!startDate || !endDate) return [...rows];
     return rows.filter(row => row.monthKey >= startDate.slice(0, 7) && row.monthKey <= endDate.slice(0, 7));
+}
+
+function selectMonthlyConsumption(rows, startDate, endDate, year, month, points) {
+    const selectedPoints = new Set(points);
+    return filterMonthlyConsumption(rows, startDate, endDate).filter(row =>
+        (!year || row.monthKey.startsWith(`${year}-`)) &&
+        (!month || row.monthKey === month) &&
+        (!selectedPoints.size || selectedPoints.has(row.point))
+    );
+}
+
+function aggregateMonthlyConsumption(rows, byMonth) {
+    const totals = new Map();
+    rows.forEach(row => {
+        const period = byMonth ? row.month : row.monthKey.slice(0, 4);
+        const key = JSON.stringify([period, row.point]);
+        const existing = totals.get(key);
+        if (existing) existing.consumption += row.consumption;
+        else totals.set(key, { period, point: row.point, consumption: row.consumption });
+    });
+    return [...totals.values()];
 }
 
 function monthlyConsumptionTableRows(rows) {
@@ -516,7 +546,7 @@ function extractExtraColumns(csvText) {
             if (owner && owner.index === index - 1) owner.obsIndex = index;
             return;
         }
-        if (KNOWN_COLUMN_PATTERN.test(header)) return;
+        if (KNOWN_COLUMN_PATTERN.test(header) || header === 'consumomensal') return;
         const dateIndex = [...dateIndexes].reverse().find(di => di < index) ?? dateIndexes[0];
         const label = labels[index].replace(/\s+/g, ' ').trim() || `Coluna ${index + 1}`;
         extras.push({ index, dateIndex, label, unit: extractColumnUnit(label), key: `${header}_${index}`, obsIndex: -1 });
@@ -771,12 +801,12 @@ setTimeout(() => window.dispatchEvent(new Event('resize')), 450);
     let currentViewIndex = 0;
     // Views que contém os gráficos
     const tvViews = [
-    { id: 'view-disponibilidade', title: 'Disponibilidade Diária' },
-    { id: 'view-indisponibilidade', title: 'Indisponibilidade das Utilidades' },
-    { id: 'view-nitrogenio', title: 'Nitrogênio' },
-    { id: 'view-dw', title: 'DW' },
-    { id: 'view-consumo-mensal', title: 'Consumo Mensal' },
-    { id: 'view-cloro', title: 'Teste de Cloro' }
+    { id: 'view-disponibilidade', title: 'Disponibilidade diária - utilidades B07' },
+    { id: 'view-indisponibilidade', title: 'Indisponibilidade das utilidades B07' },
+    { id: 'view-nitrogenio', title: 'Consumo - Nitrogênio B07 (pol)' },
+    { id: 'view-dw', title: 'Consumo DW B07 (m³)' },
+    { id: 'view-consumo-mensal', title: 'Consumo mensal de DW geral (m³)' },
+    { id: 'view-cloro', title: 'Teste de cloro geral' }
 ];
 const getExtraViewId = (col) => `view-extra-${col.key}`;
 const EXTRA_ICON_RULES = [
@@ -813,11 +843,11 @@ const getTvViews = () => {
    const columns = extraData.columns;
    if (tvModeKind === 'full') {
       const hasWellConsumption = extraData.columns.some((col) => /pocos?/.test(normalizeCsvHeader(col.label)));
-      const dashboardViews = hasWellConsumption ? [{ id: 'view-dashboard', title: 'Consumo dos Poços' }] : [];
-      return [...tvViews, ...dashboardViews, ...columns.map(col => ({ id: getExtraViewId(col), title: col.label }))];
+      const dashboardViews = hasWellConsumption ? [{ id: 'view-dashboard', title: 'Consumo dos poços' }] : [];
+      return [...tvViews, ...dashboardViews, ...columns.map(col => ({ id: getExtraViewId(col), title: formatModuleLabel(col.label) }))];
    }
    const views = [...tvViews];
-   if (columns.some(isGnB07Column)) views.push({ id: 'view-gn-b07', title: 'Consumo de GN - B07 (Caldeiras 02 e 03)' });
+   if (columns.some(isGnB07Column)) views.push({ id: 'view-gn-b07', title: 'Consumo de GN - B07 (caldeiras 02 e 03)' });
    return views;
 };
     const TIME_PER_SLIDE = 20000;
@@ -1105,11 +1135,67 @@ openView(views[currentViewIndex].id, views[currentViewIndex].title);
     let monthlyConsumptionError = '';
     let monthlyConsumptionChart = null;
     let monthlyDashboardChart = null;
+    const monthlySelection = { year: '', month: '', points: [] };
+    const getSelectedMonthlyRows = (start, end) => selectMonthlyConsumption(
+        monthlyConsumption, start, end, monthlySelection.year, monthlySelection.month, monthlySelection.points
+    );
+    function renderMonthlyFilters() {
+        const years = [...new Set(monthlyConsumption.map(row => row.monthKey.slice(0, 4)))].sort().reverse();
+        if (monthlySelection.year && !years.includes(monthlySelection.year)) years.push(monthlySelection.year);
+        const months = [...new Set(monthlyConsumption.map(row => row.monthKey))]
+            .filter(month => !monthlySelection.year || month.startsWith(`${monthlySelection.year}-`))
+            .sort().reverse();
+        if (monthlySelection.month && !months.includes(monthlySelection.month)) months.push(monthlySelection.month);
+        const points = [...new Set([...monthlyConsumption.map(row => row.point), ...monthlySelection.points])]
+            .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+        document.querySelectorAll('.monthly-filters').forEach(filters => {
+            const year = filters.querySelector('.monthly-year');
+            year.innerHTML = '<option value="">Todos os anos</option>' + years.map(value =>
+                `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
+            year.value = monthlySelection.year;
+            const month = filters.querySelector('.monthly-month');
+            month.innerHTML = '<option value="">Todos os meses</option>' + months.map(value =>
+                `<option value="${escapeHtml(value)}">${escapeHtml(value.slice(5, 7) + '/' + value.slice(0, 4))}</option>`).join('');
+            month.value = monthlySelection.month;
+            const details = filters.querySelector('.monthly-points');
+            details.querySelector('summary').textContent = monthlySelection.points.length
+                ? `${monthlySelection.points.length} ponto(s) selecionado(s)` : 'Todos os pontos';
+            details.querySelector('.multi-select-menu').innerHTML = points.map(value =>
+                `<label><input type="checkbox" value="${escapeHtml(value)}"${monthlySelection.points.includes(value) ? ' checked' : ''}> ${escapeHtml(value)}</label>`).join('');
+        });
+    }
+    document.querySelectorAll('.monthly-filters').forEach(filters => {
+        filters.addEventListener('change', event => {
+            const target = event.target;
+            if (target.classList.contains('monthly-year')) {
+                monthlySelection.year = target.value;
+                if (monthlySelection.month && monthlySelection.year && !monthlySelection.month.startsWith(`${monthlySelection.year}-`)) monthlySelection.month = '';
+            } else if (target.classList.contains('monthly-month')) {
+                monthlySelection.month = target.value;
+            } else if (target.matches('.monthly-points input[type="checkbox"]')) {
+                monthlySelection.points = [...filters.querySelectorAll('.monthly-points input:checked')].map(input => input.value);
+            }
+            renderMonthlyConsumption();
+        });
+        filters.querySelector('.monthly-clear').addEventListener('click', () => {
+            monthlySelection.year = '';
+            monthlySelection.month = '';
+            monthlySelection.points = [];
+            renderMonthlyConsumption();
+        });
+    });
     function renderMonthlyConsumption() {
-        const rows = filterMonthlyConsumption(monthlyConsumption, document.getElementById('dateStart').value, document.getElementById('dateEnd').value);
+        const rows = getSelectedMonthlyRows(document.getElementById('dateStart').value, document.getElementById('dateEnd').value);
+        const chartRows = aggregateMonthlyConsumption(rows, Boolean(monthlySelection.month));
+        renderMonthlyFilters();
         const status = monthlyConsumptionError || (rows.length ? '' : 'Nenhum consumo mensal no período.');
         document.getElementById('monthlyConsumptionStatus').textContent = status;
         document.getElementById('monthlyDashboardStatus').textContent = status;
+        document.querySelectorAll('.monthly-chart-description').forEach(element => {
+            element.textContent = monthlySelection.month
+                ? 'Consumo do mês selecionado por ponto, considerando o período geral.'
+                : 'Totais por ano e ponto, considerando o período geral.';
+        });
         document.getElementById('monthlyConsumptionTableBody').innerHTML = monthlyConsumptionTableRows(rows);
         const createMonthlyChart = (id) => new Chart(document.getElementById(id), {
                 type: 'bar',
@@ -1118,7 +1204,7 @@ openView(views[currentViewIndex].id, views[currentViewIndex].title);
                     responsive: true, maintainAspectRatio: false,
                     layout: { padding: { top: 24 } },
                     scales: { y: { beginAtZero: true, grace: '15%', title: { display: true, text: 'm³' } }, x: { ticks: { autoSkip: false } } },
-                    plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 20 }) } }
+                    plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 6 }) } }
                 }
             });
         if (typeof Chart !== 'undefined') {
@@ -1126,8 +1212,8 @@ openView(views[currentViewIndex].id, views[currentViewIndex].title);
             if (!monthlyDashboardChart) monthlyDashboardChart = createMonthlyChart('monthlyDashboardChart');
         }
         [monthlyConsumptionChart, monthlyDashboardChart].filter(Boolean).forEach(chart => {
-            chart.data.labels = rows.map(row => [row.month, row.point]);
-            chart.data.datasets[0].data = rows.map(row => row.consumption);
+            chart.data.labels = chartRows.map(row => [row.period, row.point]);
+            chart.data.datasets[0].data = chartRows.map(row => row.consumption);
             chart.update();
         });
     }
@@ -1439,7 +1525,7 @@ function renderChlorineModuleOptions() {
         input.type = 'checkbox';
         input.value = `cloro:${k}`;
         input.checked = previous.has(input.value);
-        label.append(input, ` ${serie.name}`);
+        label.append(input, ` ${formatModuleLabel(serie.name)}`);
         anchor.after(label);
         anchor = label;
     });
@@ -1513,7 +1599,7 @@ function renderExtraColumnsView() {
         updateReportModuleSummary();
     }
     if (!columns.length) {
-        if (activeBefore) openView('view-dashboard', 'Dashboard Geral');
+        if (activeBefore) openView('view-dashboard', 'Dashboard geral');
         return;
     }
 
@@ -1524,15 +1610,16 @@ function renderExtraColumnsView() {
 
     columns.forEach((col, i) => {
         const viewId = getExtraViewId(col);
+        const displayLabel = formatModuleLabel(col.label);
         const li = document.createElement('li');
         li.className = 'extra-nav-item';
-        li.innerHTML = `<a href="#" data-target="${viewId}">${getExtraIconHtml(col)} ${escapeHtml(col.label)}</a>`;
+        li.innerHTML = `<a href="#" data-target="${viewId}">${getExtraIconHtml(col)} ${escapeHtml(displayLabel)}</a>`;
         navList.appendChild(li);
 
         if (reportSelect) {
             const option = document.createElement('label');
             option.dataset.extra = '1';
-            option.innerHTML = `<input type="checkbox" value="extra:${escapeHtml(col.key)}"> ${escapeHtml(col.label)}`;
+            option.innerHTML = `<input type="checkbox" value="extra:${escapeHtml(col.key)}"> ${escapeHtml(displayLabel)}`;
             reportSelect.querySelector('.multi-select-menu').appendChild(option);
         }
 
@@ -1542,9 +1629,9 @@ function renderExtraColumnsView() {
         view.id = viewId;
         view.className = 'view-section';
         view.innerHTML = `<div class="module-container">
-            ${col.numeric ? `<div class="chart-card tv-chart"><h3>${escapeHtml(col.label)}</h3><div class="chart-wrapper"><canvas></canvas></div><div class="chart-observations tv-observations-only">${renderObservationsHtml(columnObservations)}</div></div>` : ''}
+            ${col.numeric ? `<div class="chart-card tv-chart"><h3>${escapeHtml(displayLabel)}</h3><div class="chart-wrapper"><canvas></canvas></div><div class="chart-observations tv-observations-only">${renderObservationsHtml(columnObservations)}</div></div>` : ''}
             <section class="reference-section ${col.numeric ? 'tv-hide' : 'extra-text-tv-table'}"><div class="table-card">
-                <div class="table-header-custom">${getExtraIconHtml(col)} <h3>${escapeHtml(col.label)}</h3></div>
+                <div class="table-header-custom">${getExtraIconHtml(col)} <h3>${escapeHtml(displayLabel)}</h3></div>
                 <div class="table-responsive"><table>
                     <thead><tr><th>Data</th><th>${escapeHtml(col.label)}</th>${col.hasObs ? '<th>Observação</th>' : ''}</tr></thead>
                     <tbody>${visibleRows.map(row => {
@@ -1709,7 +1796,7 @@ function renderExtraColumnsView() {
         const gnView = document.createElement('div');
         gnView.id = 'view-gn-b07';
         gnView.className = 'view-section';
-        gnView.innerHTML = '<div class="module-container gn-b07-grid">' + gnColumns.map(col => `<div class="chart-card tv-chart"><h3>${escapeHtml(col.label)}</h3><div class="chart-wrapper"><canvas data-key="${escapeHtml(col.key)}"></canvas></div><div class="chart-observations">${renderObservationsHtml(observationsFor(dateStart, dateEnd, item => item.columnIndex === col.index))}</div></div>`).join('') + '</div>';
+        gnView.innerHTML = '<div class="module-container gn-b07-grid">' + gnColumns.map(col => `<div class="chart-card tv-chart"><h3>${escapeHtml(formatModuleLabel(col.label))}</h3><div class="chart-wrapper"><canvas data-key="${escapeHtml(col.key)}"></canvas></div><div class="chart-observations">${renderObservationsHtml(observationsFor(dateStart, dateEnd, item => item.columnIndex === col.index))}</div></div>`).join('') + '</div>';
         container.appendChild(gnView);
         gnColumns.forEach((col) => {
             const color = palette[columns.indexOf(col) % palette.length];
@@ -1736,9 +1823,9 @@ function renderExtraColumnsView() {
         const stillExists = document.getElementById(activeBefore);
         if (stillExists) {
             const col = columns.find(c => getExtraViewId(c) === activeBefore);
-            openView(activeBefore, col?.label);
+            openView(activeBefore, col ? formatModuleLabel(col.label) : undefined);
         } else {
-            openView('view-dashboard', 'Dashboard Geral');
+            openView('view-dashboard', 'Dashboard geral');
         }
     }
 }
@@ -2303,20 +2390,20 @@ const selectedModules = getSelectedReportModules();
 const isAllModules = selectedModules.includes('all');
 const moduleTitles = {
     all: 'Todos os módulos',
-    availability: 'Disponibilidade Diária',
+    availability: 'Disponibilidade diária - utilidades B07',
     dw7a: 'DW 7A',
     dw7b: 'DW 7B',
-    'consumo-mensal': 'Consumo Mensal',
-    nitrogenio: 'Nitrogênio',
-    indisponibilidade: 'Indisponibilidade das Utilidades',
-    cloro: 'Teste de Cloro',
-    'wells-total': 'Consumo de Poço Total'
+    'consumo-mensal': 'Consumo mensal de DW geral (m³)',
+    nitrogenio: 'Consumo - Nitrogênio B07 (pol)',
+    indisponibilidade: 'Indisponibilidade das utilidades B07',
+    cloro: 'Teste de cloro geral',
+    'wells-total': 'Consumo de poço total'
 };
 const getModuleTitle = (moduleKey) => {
     const chlorineMatch = /^cloro:(\d+)$/.exec(moduleKey);
-    if (chlorineMatch) return 'Cloro - ' + (getChlorineSeries()[Number(chlorineMatch[1])]?.name || moduleKey);
+    if (chlorineMatch) return 'Cloro - ' + formatModuleLabel(getChlorineSeries()[Number(chlorineMatch[1])]?.name || moduleKey);
     const extra = extraData.columns.find((col) => 'extra:' + col.key === moduleKey);
-    return extra ? extra.label : (moduleTitles[moduleKey] || moduleKey);
+    return extra ? formatModuleLabel(extra.label) : (moduleTitles[moduleKey] || moduleKey);
 };
 const reportModules = [...new Set(selectedModules.map((key) => (key.startsWith('cloro:') ? 'cloro' : key)))];
 const chlorineSelected = selectedChlorineIndexes(selectedModules);
@@ -2325,15 +2412,22 @@ const extraReportHtml = (() => {
     const { columns, rows } = extraData;
     const inRange = filterDateRange(rows.map((row) => row.date), startDate, endDate, DEFAULT_YEAR).indexes.map((i) => rows[i]);
     return columns.map((col) => [
-        '<h3 class="report-section-title">' + escapeHtml(col.label) + '</h3>',
+        '<h3 class="report-section-title">' + escapeHtml(formatModuleLabel(col.label)) + '</h3>',
         '<table class="report-table"><thead><tr><th>Data</th><th>' + escapeHtml(col.label) + '</th>' + (col.hasObs ? '<th>Observação</th>' : '') + '</tr></thead><tbody>',
         inRange.filter((row) => row.values[col.key] !== undefined || row.values[col.key + '__obs'] !== undefined).map((row) => '<tr><td>' + escapeHtml(row.date) + '</td><td>' + (escapeHtml(row.values[col.key]) || '-') + '</td>' + (col.hasObs ? '<td class="report-obs">' + (escapeHtml(row.values[col.key + '__obs']) || '-') + '</td>' : '') + '</tr>').join(''),
         '</tbody></table>'
     ].join(''));
 })();
-const monthlyReportRows = filterMonthlyConsumption(monthlyConsumption, startDate, endDate);
+const monthlyReportRows = getSelectedMonthlyRows(document.getElementById('dateStart').value, document.getElementById('dateEnd').value);
+const monthlyReportChartRows = aggregateMonthlyConsumption(monthlyReportRows, Boolean(monthlySelection.month));
 const monthlyReportHtml = [
-    '<h3 class="report-section-title">Consumo Mensal</h3>',
+    '<h3 class="report-section-title">Consumo mensal de DW geral (m³)</h3>',
+    '<p>' + (monthlySelection.month ? 'Consumo do mês selecionado por ponto.' : 'Totais por ano e ponto.') + '</p>',
+    '<p>Ano: ' + escapeHtml(monthlySelection.year || 'Todos') + ' | Mês/Ano: ' +
+        escapeHtml(monthlySelection.month ? monthlySelection.month.slice(5, 7) + '/' + monthlySelection.month.slice(0, 4) : 'Todos') +
+        ' | Pontos: ' + escapeHtml(monthlySelection.points.length ? monthlySelection.points.join(', ') : 'Todos') + '</p>',
+    !document.getElementById('dateStart').value || !document.getElementById('dateEnd').value
+        ? '<p>Sem filtro geral de datas para o consumo mensal.</p>' : '',
     monthlyConsumptionError ? '<p>' + escapeHtml(monthlyConsumptionError) + '</p>' : '',
     '<table class="report-table"><thead><tr><th>Mês/Ano</th><th>Ponto</th><th>Consumo (m³)</th></tr></thead><tbody>',
     monthlyConsumptionTableRows(monthlyReportRows),
@@ -2521,22 +2615,22 @@ const chartImageSpecs = [
     return image;
 } },
 { module: 'indisponibilidade', chart: window.indispChart, title: 'Indisponibilidade das Utilidades (Horas)' },
-{ module: 'consumo-mensal', chart: monthlyConsumptionChart, title: 'Consumo Mensal por Ponto (m³)', getImage: () => {
+{ module: 'consumo-mensal', chart: monthlyConsumptionChart, title: 'Consumo mensal de DW geral (m³)', getImage: () => {
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
     canvas.height = 450;
     const chart = new Chart(canvas, {
         type: 'bar',
-        data: { labels: monthlyReportRows.map(row => [row.month, row.point]), datasets: [{ label: 'Consumo (m³)', data: monthlyReportRows.map(row => row.consumption), backgroundColor: '#2980b9' }] },
+        data: { labels: monthlyReportChartRows.map(row => [row.period, row.point]), datasets: [{ label: 'Consumo (m³)', data: monthlyReportChartRows.map(row => row.consumption), backgroundColor: '#2980b9' }] },
         options: {
             responsive: false, animation: false, layout: { padding: { top: 24 } },
             scales: { y: { beginAtZero: true, grace: '15%', title: { display: true, text: 'm³' } }, x: { ticks: { autoSkip: false } } },
-            plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 20 }) } }
+            plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 6 }) } }
         }
     });
     try { return chart.toBase64Image('image/png', 1); } finally { chart.destroy(); }
 } },
-...extraCharts.map((item) => ({ module: 'extra:' + item.key, chart: item.chart, title: item.chart.data.datasets[0].label }))
+...extraCharts.map((item) => ({ module: 'extra:' + item.key, chart: item.chart, title: formatModuleLabel(item.chart.data.datasets[0].label) }))
 ];
 const chartsHtml = chartImageSpecs
 .filter((spec) => (isAllModules || [].concat(spec.module).some((key) => reportModules.includes(key))) && spec.chart && typeof spec.chart.toBase64Image === 'function')
@@ -2727,8 +2821,11 @@ normalizeDateValue,
         resolveBlockSeries,
         parseCsvText,
         parseNumberValue,
+        formatModuleLabel,
         parseMonthlyConsumption,
         filterMonthlyConsumption,
+        selectMonthlyConsumption,
+        aggregateMonthlyConsumption,
         monthlyConsumptionTableRows,
 extractChlorineSeries,
         buildDataStateFromCsv,

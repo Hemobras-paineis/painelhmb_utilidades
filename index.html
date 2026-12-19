@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel de Controle de Utilidades - Hemobrás</title>
-    <link rel="stylesheet" href="style.css?v=consumo-mensal-dashboard">
+    <link rel="stylesheet" href="style.css?v=filtros-consumo-mensal">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -25,14 +25,14 @@
             </div>
             <nav class="sidebar-nav">
                 <ul>
-                    <li class="active"><a href="#" data-target="view-dashboard"><i class="fas fa-chart-line"></i> Dashboard Geral</a></li>
-                    <li class="menu-title">Módulos da Planilha</li>
-                    <li><a href="#" data-target="view-disponibilidade"><i class="fas fa-calendar-check"></i> Disponibilidade Diária</a></li>
-                    <li><a href="#" data-target="view-dw"><i class="fas fa-tint"></i> DW</a></li>
-                    <li><a href="#" data-target="view-consumo-mensal"><i class="fas fa-chart-bar"></i> Consumo Mensal</a></li>
-                    <li><a href="#" data-target="view-nitrogenio"><i class="fas fa-flask"></i> Nitrogênio</a></li>
-                    <li><a href="#" data-target="view-indisponibilidade"><i class="fas fa-exclamation-triangle"></i> Indisponibilidade das Utilidades</a></li>
-                    <li><a href="#" data-target="view-cloro"><i class="fas fa-vial"></i> Teste de Cloro</a></li>
+                    <li class="active"><a href="#" data-target="view-dashboard"><i class="fas fa-chart-line"></i> Dashboard geral</a></li>
+                    <li class="menu-title">Módulos da planilha</li>
+                    <li><a href="#" data-target="view-disponibilidade"><i class="fas fa-calendar-check"></i> Disponibilidade diária - utilidades B07</a></li>
+                    <li><a href="#" data-target="view-dw"><i class="fas fa-tint"></i> Consumo DW B07 (m³)</a></li>
+                    <li><a href="#" data-target="view-consumo-mensal"><i class="fas fa-tint"></i> Consumo mensal de DW geral (m³)</a></li>
+                    <li><a href="#" data-target="view-nitrogenio"><i class="fas fa-flask"></i> Consumo - Nitrogênio B07 (pol)</a></li>
+                    <li><a href="#" data-target="view-indisponibilidade"><i class="fas fa-exclamation-triangle"></i> Indisponibilidade das utilidades B07</a></li>
+                    <li><a href="#" data-target="view-cloro"><i class="fas fa-vial"></i> Teste de cloro geral</a></li>
                 </ul>
             </nav>
         </aside>
@@ -76,14 +76,14 @@
                         <summary id="reportModuleSummary">Todos os módulos</summary>
                         <div class="multi-select-menu">
                             <label><input type="checkbox" value="all" checked> Todos os módulos</label>
-                            <label><input type="checkbox" value="availability"> Disponibilidade Diária</label>
+                            <label><input type="checkbox" value="availability"> Disponibilidade diária - utilidades B07</label>
                             <label><input type="checkbox" value="dw7a"> DW 7A</label>
                             <label><input type="checkbox" value="dw7b"> DW 7B</label>
-                            <label><input type="checkbox" value="consumo-mensal"> Consumo Mensal</label>
-                            <label><input type="checkbox" value="nitrogenio"> Nitrogênio</label>
-                            <label><input type="checkbox" value="indisponibilidade"> Indisponibilidade das Utilidades</label>
-                            <label><input type="checkbox" value="cloro"> Teste de Cloro</label>
-                            <label><input type="checkbox" value="wells-total"> Consumo de Poço Total</label>
+                            <label><input type="checkbox" value="consumo-mensal"> Consumo mensal de DW geral (m³)</label>
+                            <label><input type="checkbox" value="nitrogenio"> Consumo - Nitrogênio B07 (pol)</label>
+                            <label><input type="checkbox" value="indisponibilidade"> Indisponibilidade das utilidades B07</label>
+                            <label><input type="checkbox" value="cloro"> Teste de cloro geral</label>
+                            <label><input type="checkbox" value="wells-total"> Consumo de poço total</label>
                         </div>
                     </details>
                 </div>
@@ -222,8 +222,15 @@
                 <section class="dashboard" id="dashboardBoilerCharts"></section>
                 <section class="dashboard">
                     <div class="chart-card monthly-dashboard-chart">
-                        <h3>Consumo Mensal por Ponto (m³)</h3>
+                        <h3>Consumo mensal de DW geral (m³)</h3>
+                        <div class="monthly-filters tv-hide">
+                            <label>Ano <select class="monthly-year"></select></label>
+                            <label>Mês/Ano <select class="monthly-month"></select></label>
+                            <div><span>Pontos</span><details class="multi-select monthly-points"><summary>Todos os pontos</summary><div class="multi-select-menu"></div></details></div>
+                            <button type="button" class="btn-filter monthly-clear">Limpar seleção</button>
+                        </div>
                         <p id="monthlyDashboardStatus" role="status">Carregando consumo mensal...</p>
+                        <p class="monthly-chart-description"></p>
                         <div class="chart-wrapper"><canvas id="monthlyDashboardChart"></canvas></div>
                     </div>
                 </section>
@@ -233,7 +240,7 @@
             <div id="view-disponibilidade" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Disponibilidade Diária das Utilidades</h3>
+                        <h3>Disponibilidade diária - utilidades B07</h3>
                         <div class="availability-panel">
                             <div class="availability-summary">
                                 <span id="availabilitySummary" class="availability-total">0/0 disponíveis</span>
@@ -259,7 +266,7 @@
             <div id="view-dw" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Consumo Diário de DW (7A vs 7B) - m³</h3>
+                        <h3>Consumo DW B07 (m³) - 7A vs 7B</h3>
                         <div class="chart-wrapper"><canvas id="dwChartTv"></canvas></div>
                         <div id="dwObservations" class="chart-observations"></div>
                     </div>
@@ -281,8 +288,15 @@
             <div id="view-consumo-mensal" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Consumo Mensal por Ponto (m³)</h3>
+                        <h3>Consumo mensal de DW geral (m³)</h3>
+                        <div class="monthly-filters tv-hide">
+                            <label>Ano <select class="monthly-year"></select></label>
+                            <label>Mês/Ano <select class="monthly-month"></select></label>
+                            <div><span>Pontos</span><details class="multi-select monthly-points"><summary>Todos os pontos</summary><div class="multi-select-menu"></div></details></div>
+                            <button type="button" class="btn-filter monthly-clear">Limpar seleção</button>
+                        </div>
                         <p id="monthlyConsumptionStatus" role="status">Carregando consumo mensal...</p>
+                        <p class="monthly-chart-description"></p>
                         <div class="chart-wrapper"><canvas id="monthlyConsumptionChart"></canvas></div>
                     </div>
                     <section class="reference-section monthly-tv-table">
@@ -306,7 +320,7 @@
             <div id="view-nitrogenio" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Acompanhamento de Nível de Nitrogênio</h3>
+                        <h3>Nível de nitrogênio B07</h3>
                         <div class="chart-wrapper"><canvas id="nitrogenChartTv"></canvas></div>
                         <div id="nitrogenObservations" class="chart-observations"></div>
                     </div>
@@ -328,7 +342,7 @@
             <div id="view-indisponibilidade" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Indisponibilidade das Utilidades (Horas)</h3>
+                        <h3>Indisponibilidade das utilidades B07 (horas)</h3>
                         <div class="chart-wrapper"><canvas id="indispChart"></canvas></div>
                     </div>
                     <section class="reference-section indisponibilidade-tv-table">
@@ -349,7 +363,7 @@
             <div id="view-cloro" class="view-section">
                 <div class="module-container">
                     <div class="chart-card tv-chart">
-                        <h3>Monitoramento de Cloro (ppm) vs Limites de Controle</h3>
+                        <h3>Teste de cloro geral (ppm) vs limites de controle</h3>
                         <div id="chlorineBlocksTv" class="chlorine-blocks chlorine-blocks-tv"></div>
                         <div id="chlorineObservations" class="chart-observations"></div>
                     </div>
@@ -370,6 +384,6 @@
         </main>
     </div>
 
-    <script src="script.js?v=consumo-mensal-dashboard"></script>
+    <script src="script.js?v=consumo-nitrogenio-b07-2"></script>
 </body>
 </html>
