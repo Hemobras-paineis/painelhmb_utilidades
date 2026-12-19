@@ -196,6 +196,8 @@ th, td { padding: 12px 20px; text-align: left; border-bottom: 1px solid #ecf0f1;
 .wells-total-chart { grid-column: 1 / -1; }
 .wells-total-chart { min-height: 620px; }
 .wells-total-chart .chart-wrapper { height: 560px; min-height: 560px; }
+.monthly-dashboard-chart { grid-column: 1 / -1; min-height: 420px; }
+.monthly-dashboard-chart .chart-wrapper { height: 360px; min-height: 360px; }
 
 .availability-panel { display: flex; flex-direction: column; gap: 18px; }
 .availability-summary { display: flex; justify-content: flex-end; }
@@ -317,6 +319,13 @@ th, td { padding: 12px 20px; text-align: left; border-bottom: 1px solid #ecf0f1;
 .tv-mode-active #view-nitrogenio .chart-card h3 { font-size: 32px; }
 .tv-mode-active #view-nitrogenio th,
 .tv-mode-active #view-nitrogenio td { font-size: 18px; }
+.tv-mode-active #view-consumo-mensal .module-container { padding: 16px 24px; gap: 12px; overflow: hidden; }
+.tv-mode-active #view-consumo-mensal .chart-card { flex: 0 0 52%; min-height: 0; margin: 0; padding: 16px 24px; }
+.tv-mode-active #view-consumo-mensal .chart-card h3 { font-size: 24px; padding-bottom: 6px; margin-bottom: 6px; }
+.tv-mode-active #view-consumo-mensal .chart-wrapper { height: auto !important; min-height: 0; }
+.tv-mode-active #view-consumo-mensal .monthly-tv-table { flex: 1; min-height: 0; overflow: hidden; }
+.tv-mode-active #view-consumo-mensal .table-card { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.tv-mode-active #view-consumo-mensal .table-responsive { flex: 1; min-height: 0; overflow-y: auto; }
 
 /* Paleta institucional Hemobrás */
 body { background-color: #f8f3f5; color: #3d1320; }

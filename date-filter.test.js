@@ -10,6 +10,9 @@ const {
   extractChlorineSeries,
   buildDataStateFromCsv,
   parseNumberValue,
+  parseMonthlyConsumption,
+  filterMonthlyConsumption,
+  monthlyConsumptionTableRows,
   extractExtraColumns,
   extractObservations,
   renderObservationsHtml,
@@ -104,6 +107,28 @@ assert.strictEqual(extractColumnUnit('Temperatura [°C]'), '°C');
 assert.strictEqual(formatChartValueWithUnit('12,5', 'Nm³/h'), '12,5 Nm³/h');
 assert.strictEqual(formatChartValueWithUnit('12,5 Nm³/h', 'Nm³/h'), '12,5 Nm³/h');
 assert.strictEqual(formatChartValueWithUnit('-', 'Nm³/h'), '-');
+
+const monthlyCsv = [
+  'CONSUMO MENSAL,,',
+  'Mês/Ano,PONTO,CONSUMO m³',
+  '03/2025,Poço 01,"1.530,00"',
+  '03/2025,Poço 02,"3.800,00"',
+  '04/2025,B01,"411,60"',
+  '04/2025,Poço 03,0',
+  '05/2025,B01,1.530',
+  '06/2025,B01,-1.530',
+  '07/2025,B01,"0,123"'
+].join('\n');
+const monthlyRows = parseMonthlyConsumption(monthlyCsv);
+assert.deepStrictEqual(monthlyRows.map(row => row.consumption), [1530, 3800, 411.6, 0, 1530, -1530, 0.123]);
+assert.deepStrictEqual(filterMonthlyConsumption(monthlyRows, '2025-03-31', '2025-04-01').map(row => row.month), ['03/2025', '03/2025', '04/2025', '04/2025']);
+assert.strictEqual(filterMonthlyConsumption(monthlyRows, '', '').length, 7);
+assert.ok(monthlyConsumptionTableRows(monthlyRows).includes('1.530,00'));
+assert.ok(monthlyConsumptionTableRows(monthlyRows).includes('0,123'));
+assert.ok(monthlyConsumptionTableRows([{ month: '03/2025', point: '<script>', consumption: 0 }]).includes('&lt;script&gt;'));
+assert.throws(() => parseMonthlyConsumption('Mês/Ano,PONTO,CONSUMO m³\n13/2025,B01,100'), /Registro inválido/);
+assert.throws(() => parseMonthlyConsumption('Mês/Ano,PONTO,CONSUMO m³\n03/2025,B01,-'), /Registro inválido/);
+assert.throws(() => parseMonthlyConsumption('outro,cabeçalho\n1,2'), /Cabeçalho/);
 
 const boilerCsv = [
   'DATA,"CONSUMO GÁS NATURAL - B07 CALDEIRA 02 (Nm³/h)","CONSUMO GÁS NATURAL - B07 CALDEIRA 03 (Nm³/h)","CONSUMO GÁS NATURAL - B10 CALDEIRA 01 (Nm³/h)","CONSUMO GÁS NATURAL - B10 CALDEIRA 02 (Nm³/h)"',

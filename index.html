@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel de Controle de Utilidades - Hemobrás</title>
-    <link rel="stylesheet" href="style.css?v=observacoes-modulos">
+    <link rel="stylesheet" href="style.css?v=consumo-mensal-dashboard">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -29,6 +29,7 @@
                     <li class="menu-title">Módulos da Planilha</li>
                     <li><a href="#" data-target="view-disponibilidade"><i class="fas fa-calendar-check"></i> Disponibilidade Diária</a></li>
                     <li><a href="#" data-target="view-dw"><i class="fas fa-tint"></i> DW</a></li>
+                    <li><a href="#" data-target="view-consumo-mensal"><i class="fas fa-chart-bar"></i> Consumo Mensal</a></li>
                     <li><a href="#" data-target="view-nitrogenio"><i class="fas fa-flask"></i> Nitrogênio</a></li>
                     <li><a href="#" data-target="view-indisponibilidade"><i class="fas fa-exclamation-triangle"></i> Indisponibilidade das Utilidades</a></li>
                     <li><a href="#" data-target="view-cloro"><i class="fas fa-vial"></i> Teste de Cloro</a></li>
@@ -78,6 +79,7 @@
                             <label><input type="checkbox" value="availability"> Disponibilidade Diária</label>
                             <label><input type="checkbox" value="dw7a"> DW 7A</label>
                             <label><input type="checkbox" value="dw7b"> DW 7B</label>
+                            <label><input type="checkbox" value="consumo-mensal"> Consumo Mensal</label>
                             <label><input type="checkbox" value="nitrogenio"> Nitrogênio</label>
                             <label><input type="checkbox" value="indisponibilidade"> Indisponibilidade das Utilidades</label>
                             <label><input type="checkbox" value="cloro"> Teste de Cloro</label>
@@ -218,6 +220,13 @@
 
                 <!-- Gás natural das caldeiras e poços -->
                 <section class="dashboard" id="dashboardBoilerCharts"></section>
+                <section class="dashboard">
+                    <div class="chart-card monthly-dashboard-chart">
+                        <h3>Consumo Mensal por Ponto (m³)</h3>
+                        <p id="monthlyDashboardStatus" role="status">Carregando consumo mensal...</p>
+                        <div class="chart-wrapper"><canvas id="monthlyDashboardChart"></canvas></div>
+                    </div>
+                </section>
             </div>
 
             <!-- ================= VIEW: DISPONIBILIDADE ================= -->
@@ -261,6 +270,28 @@
                                 <table>
                                     <thead><tr><th>Data</th><th>Consumo DW 7A (m³)</th><th>Consumo DW 7B (m³)</th></tr></thead>
                                     <tbody id="dwTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- ================= VIEW: CONSUMO MENSAL ================= -->
+            <div id="view-consumo-mensal" class="view-section">
+                <div class="module-container">
+                    <div class="chart-card tv-chart">
+                        <h3>Consumo Mensal por Ponto (m³)</h3>
+                        <p id="monthlyConsumptionStatus" role="status">Carregando consumo mensal...</p>
+                        <div class="chart-wrapper"><canvas id="monthlyConsumptionChart"></canvas></div>
+                    </div>
+                    <section class="reference-section monthly-tv-table">
+                        <div class="table-card">
+                            <div class="table-header-custom"><i class="fas fa-chart-bar"></i> <h3>Dados de Consumo Mensal</h3></div>
+                            <div class="table-responsive">
+                                <table>
+                                    <thead><tr><th>Mês/Ano</th><th>Ponto</th><th>Consumo (m³)</th></tr></thead>
+                                    <tbody id="monthlyConsumptionTableBody"></tbody>
                                 </table>
                             </div>
                         </div>
@@ -339,6 +370,6 @@
         </main>
     </div>
 
-    <script src="script.js?v=daily-availability-range"></script>
+    <script src="script.js?v=consumo-mensal-dashboard"></script>
 </body>
 </html>

@@ -264,6 +264,53 @@ function parseNumberValue(rawValue) {
     return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function parseMonthlyConsumption(csvText) {
+    const records = splitCsvRecords(csvText);
+    const normalizeMonthlyHeader = value => normalizeCsvHeader(value.replace(/³/g, '3'));
+    const headerIndex = records.findIndex((record) => {
+        const headers = splitCsvLine(record).map(normalizeMonthlyHeader);
+        return headers.includes('mesano') && headers.includes('ponto') && headers.some(header => /^consumo(?:m3)?$/.test(header));
+    });
+    if (headerIndex < 0) throw new Error('Cabeçalho de consumo mensal não encontrado.');
+
+    const headers = splitCsvLine(records[headerIndex]).map(normalizeMonthlyHeader);
+    const monthIndex = headers.indexOf('mesano');
+    const pointIndex = headers.indexOf('ponto');
+    const consumptionIndex = headers.findIndex(header => /^consumo(?:m3)?$/.test(header));
+    return records.slice(headerIndex + 1).flatMap((record, index) => {
+        const values = splitCsvLine(record);
+        const month = (values[monthIndex] || '').trim();
+        const point = (values[pointIndex] || '').trim();
+        const raw = (values[consumptionIndex] || '').trim();
+        if (!month && !point && !raw) return [];
+        const match = /^(\d{1,2})\/(\d{4})$/.exec(month);
+        const validNumber = /^-?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[,.]\d+)?)$/.test(raw);
+        if (!match || Number(match[1]) < 1 || Number(match[1]) > 12 || !point || !validNumber) {
+            throw new Error(`Registro inválido na linha ${headerIndex + index + 2} da aba consumo_mensal.`);
+        }
+        const consumption = /^-?\d{1,3}(?:\.\d{3})+$/.test(raw)
+            ? Number(raw.replace(/\./g, ''))
+            : Number(raw.replace(/\./g, raw.includes(',') ? '' : '.').replace(',', '.'));
+        if (!Number.isFinite(consumption)) throw new Error(`Consumo inválido na linha ${headerIndex + index + 2} da aba consumo_mensal.`);
+        return [{
+            month: `${match[1].padStart(2, '0')}/${match[2]}`,
+            monthKey: `${match[2]}-${match[1].padStart(2, '0')}`,
+            point,
+            consumption
+        }];
+    }).sort((a, b) => a.monthKey.localeCompare(b.monthKey) || a.point.localeCompare(b.point, 'pt-BR', { numeric: true }));
+}
+
+function filterMonthlyConsumption(rows, startDate, endDate) {
+    if (!startDate || !endDate) return [...rows];
+    return rows.filter(row => row.monthKey >= startDate.slice(0, 7) && row.monthKey <= endDate.slice(0, 7));
+}
+
+function monthlyConsumptionTableRows(rows) {
+    if (!rows.length) return '<tr><td colspan="3">Nenhum consumo mensal no período.</td></tr>';
+    return rows.map(row => `<tr><td>${escapeHtml(row.month)}</td><td>${escapeHtml(row.point)}</td><td>${row.consumption.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 20 })}</td></tr>`).join('');
+}
+
 function formatHoursValue(rawValue) {
     const numeric = parseNumberValue(rawValue);
     if (!Number.isFinite(numeric) || numeric <= 0) {
@@ -627,6 +674,7 @@ function getDailyChlorineRetests(series, index) {
 }
 
 const GOOGLE_SHEETS_CSV_URL = 'https://docs.google.com/spreadsheets/d/1SmjrouY2fg_kFRSYsu6kiptQpHJ2hbIIJR9zHWP1x9Q/export?format=csv&gid=0';
+const MONTHLY_CONSUMPTION_CSV_URL = 'https://docs.google.com/spreadsheets/d/1SmjrouY2fg_kFRSYsu6kiptQpHJ2hbIIJR9zHWP1x9Q/gviz/tq?tqx=out:csv&sheet=consumo_mensal';
 const DATA_SOURCE_URL = GOOGLE_SHEETS_CSV_URL;
 const DATA_SOURCE_CANDIDATES = [DATA_SOURCE_URL];
 
@@ -727,6 +775,7 @@ setTimeout(() => window.dispatchEvent(new Event('resize')), 450);
     { id: 'view-indisponibilidade', title: 'Indisponibilidade das Utilidades' },
     { id: 'view-nitrogenio', title: 'Nitrogênio' },
     { id: 'view-dw', title: 'DW' },
+    { id: 'view-consumo-mensal', title: 'Consumo Mensal' },
     { id: 'view-cloro', title: 'Teste de Cloro' }
 ];
 const getExtraViewId = (col) => `view-extra-${col.key}`;
@@ -882,7 +931,7 @@ openView(views[currentViewIndex].id, views[currentViewIndex].title);
 
     function animateTvObservations() {
         cancelAnimationFrame(tvScrollFrame);
-        const containers = [...document.querySelectorAll('.view-section.active .chart-observations:not(:empty), .view-section.active .extra-text-tv-table .table-responsive')];
+        const containers = [...document.querySelectorAll('.view-section.active .chart-observations:not(:empty), .view-section.active .extra-text-tv-table .table-responsive, .view-section.active .monthly-tv-table .table-responsive')];
         containers.forEach(container => { container.scrollTop = 0; });
         const start = performance.now();
         const scroll = (now) => {
@@ -1052,6 +1101,49 @@ openView(views[currentViewIndex].id, views[currentViewIndex].title);
         (s.reteste[i] !== null && s.reteste[i] !== undefined)
     );
     let extraData = { columns: [], rows: [] };
+    let monthlyConsumption = [];
+    let monthlyConsumptionError = '';
+    let monthlyConsumptionChart = null;
+    let monthlyDashboardChart = null;
+    function renderMonthlyConsumption() {
+        const rows = filterMonthlyConsumption(monthlyConsumption, document.getElementById('dateStart').value, document.getElementById('dateEnd').value);
+        const status = monthlyConsumptionError || (rows.length ? '' : 'Nenhum consumo mensal no período.');
+        document.getElementById('monthlyConsumptionStatus').textContent = status;
+        document.getElementById('monthlyDashboardStatus').textContent = status;
+        document.getElementById('monthlyConsumptionTableBody').innerHTML = monthlyConsumptionTableRows(rows);
+        const createMonthlyChart = (id) => new Chart(document.getElementById(id), {
+                type: 'bar',
+                data: { labels: [], datasets: [{ label: 'Consumo (m³)', data: [], backgroundColor: '#2980b9' }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    layout: { padding: { top: 24 } },
+                    scales: { y: { beginAtZero: true, grace: '15%', title: { display: true, text: 'm³' } }, x: { ticks: { autoSkip: false } } },
+                    plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 20 }) } }
+                }
+            });
+        if (typeof Chart !== 'undefined') {
+            if (!monthlyConsumptionChart) monthlyConsumptionChart = createMonthlyChart('monthlyConsumptionChart');
+            if (!monthlyDashboardChart) monthlyDashboardChart = createMonthlyChart('monthlyDashboardChart');
+        }
+        [monthlyConsumptionChart, monthlyDashboardChart].filter(Boolean).forEach(chart => {
+            chart.data.labels = rows.map(row => [row.month, row.point]);
+            chart.data.datasets[0].data = rows.map(row => row.consumption);
+            chart.update();
+        });
+    }
+    async function loadMonthlyConsumption() {
+        try {
+            const response = await fetch(`${MONTHLY_CONSUMPTION_CSV_URL}&_=${Date.now()}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            monthlyConsumption = parseMonthlyConsumption(await response.text());
+            monthlyConsumptionError = '';
+        } catch (error) {
+            monthlyConsumption = [];
+            monthlyConsumptionError = `Não foi possível carregar a aba consumo_mensal: ${error.message}`;
+            console.error(monthlyConsumptionError);
+        }
+        renderMonthlyConsumption();
+    }
     let observations = [];
     const observationsFor = (start, end, predicate) => {
         const matching = observations.filter(predicate);
@@ -2012,6 +2104,7 @@ const cloroIndexes = indexes.filter(hasCloroData);
 syncAvailabilityForDate(dateEnd.value || (diasAgosto.length ? diasAgosto[diasAgosto.length - 1] : ''));
 renderAvailabilityView();
 renderExtraColumnsView();
+renderMonthlyConsumption();
 [
     ['dwObservations', ['dw7a', 'dw7b']],
     ['nitrogenObservations', ['nitrogenio']],
@@ -2196,7 +2289,7 @@ dwTbody.innerHTML = diasAgosto.map(dwRowHtml).join('');
     const reloadCsvButton = document.getElementById('reloadCsvData');
     if (reloadCsvButton) {
         reloadCsvButton.addEventListener('click', () => {
-            loadDataFromCsv();
+            refreshFromSource();
         });
     }
 
@@ -2213,6 +2306,7 @@ const moduleTitles = {
     availability: 'Disponibilidade Diária',
     dw7a: 'DW 7A',
     dw7b: 'DW 7B',
+    'consumo-mensal': 'Consumo Mensal',
     nitrogenio: 'Nitrogênio',
     indisponibilidade: 'Indisponibilidade das Utilidades',
     cloro: 'Teste de Cloro',
@@ -2237,6 +2331,14 @@ const extraReportHtml = (() => {
         '</tbody></table>'
     ].join(''));
 })();
+const monthlyReportRows = filterMonthlyConsumption(monthlyConsumption, startDate, endDate);
+const monthlyReportHtml = [
+    '<h3 class="report-section-title">Consumo Mensal</h3>',
+    monthlyConsumptionError ? '<p>' + escapeHtml(monthlyConsumptionError) + '</p>' : '',
+    '<table class="report-table"><thead><tr><th>Mês/Ano</th><th>Ponto</th><th>Consumo (m³)</th></tr></thead><tbody>',
+    monthlyConsumptionTableRows(monthlyReportRows),
+    '</tbody></table>'
+].join('');
 
 const wellTotalReportHtml = (() => {
     const { columns, rows } = extraData;
@@ -2419,6 +2521,21 @@ const chartImageSpecs = [
     return image;
 } },
 { module: 'indisponibilidade', chart: window.indispChart, title: 'Indisponibilidade das Utilidades (Horas)' },
+{ module: 'consumo-mensal', chart: monthlyConsumptionChart, title: 'Consumo Mensal por Ponto (m³)', getImage: () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 450;
+    const chart = new Chart(canvas, {
+        type: 'bar',
+        data: { labels: monthlyReportRows.map(row => [row.month, row.point]), datasets: [{ label: 'Consumo (m³)', data: monthlyReportRows.map(row => row.consumption), backgroundColor: '#2980b9' }] },
+        options: {
+            responsive: false, animation: false, layout: { padding: { top: 24 } },
+            scales: { y: { beginAtZero: true, grace: '15%', title: { display: true, text: 'm³' } }, x: { ticks: { autoSkip: false } } },
+            plugins: { legend: { display: false }, datalabels: { display: 'auto', anchor: 'end', align: 'top', formatter: value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 20 }) } }
+        }
+    });
+    try { return chart.toBase64Image('image/png', 1); } finally { chart.destroy(); }
+} },
 ...extraCharts.map((item) => ({ module: 'extra:' + item.key, chart: item.chart, title: item.chart.data.datasets[0].label }))
 ];
 const chartsHtml = chartImageSpecs
@@ -2503,7 +2620,7 @@ const allDetailsHtml = [
     '<tbody>' + rowsHtml + '</tbody>',
     '</table>',
     baseObservationsHtml(baseModules),
-    extraReportHtml.join('') + wellTotalReportHtml
+    extraReportHtml.join('') + wellTotalReportHtml + monthlyReportHtml
 ].join('');
 const moduleDetailsHtml = {
     availability: [
@@ -2551,7 +2668,8 @@ const moduleDetailsHtml = {
         downtimeRowsHtml,
         '</tbody></table>'
     ].join(''),
-    'wells-total': wellTotalReportHtml
+    'wells-total': wellTotalReportHtml,
+    'consumo-mensal': monthlyReportHtml
 };
 extraData.columns.forEach((col, index) => {
     moduleDetailsHtml['extra:' + col.key] = extraReportHtml[index];
@@ -2589,7 +2707,7 @@ let csvLoading = false;
 const refreshFromSource = async () => {
     if (csvLoading) return;
     csvLoading = true;
-    try { await loadDataFromCsv(); } finally { csvLoading = false; }
+    try { await Promise.all([loadDataFromCsv(), loadMonthlyConsumption()]); } finally { csvLoading = false; }
 };
 refreshFromSource();
 setInterval(refreshFromSource, AUTO_REFRESH_INTERVAL_MS);
@@ -2609,6 +2727,9 @@ normalizeDateValue,
         resolveBlockSeries,
         parseCsvText,
         parseNumberValue,
+        parseMonthlyConsumption,
+        filterMonthlyConsumption,
+        monthlyConsumptionTableRows,
 extractChlorineSeries,
         buildDataStateFromCsv,
         extractExtraColumns,
